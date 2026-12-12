@@ -1,0 +1,54 @@
+name: AUTOSAMPLER Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - '**.md'
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract latest changed source ZIP (any filename)
+        shell: pwsh
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          $zips = @(Get-ChildItem -Path . -Filter *.zip -File)
+          if ($zips.Count -eq 0) { throw 'Upload a source ZIP to the repository root.' }
+          $chosen = $null
+          if ($env:EVENT -eq 'push' -and $env:BEFORE -and $env:BEFORE -notmatch '^0+$') {
+            git fetch --no-tags origin $env:BEFORE
+            $changed = @(git diff --name-only --diff-filter=AM $env:BEFORE HEAD)
+            $matches = @($zips | Where-Object { $changed -contains $_.Name })
+            if ($matches.Count -eq 1) { $chosen = $matches[0] }
+            if ($matches.Count -gt 1) { throw 'Upload only one new source ZIP per commit.' }
+          }
+          if (-not $chosen) {
+            $chosen = $zips | Sort-Object @{Expression={ [long](git log -1 --format=%ct -- $_.Name) }; Descending=$true}, Name | Select-Object -First 1
+          }
+          Write-Host "Building $($chosen.Name)"
+          Expand-Archive -LiteralPath $chosen.FullName -DestinationPath source -Force
+          $roots = @(Get-ChildItem source -Filter CMakeLists.txt -Recurse -File | Where-Object { Test-Path (Join-Path $_.DirectoryName 'Main.cpp') })
+          if ($roots.Count -ne 1) { throw 'Expected exactly one AUTOSAMPLER source root.' }
+          "SOURCE_DIR=$($roots[0].DirectoryName)" >> $env:GITHUB_ENV
+      - name: Configure
+        run: cmake -S "$env:SOURCE_DIR" -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+      - name: Collect numbered EXE
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem build/TeraSampler_artefacts/Release -Filter *.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'EXE not found' }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $exe.FullName "dist/AUTOSAMPLER_${{ github.run_number }}_${{ github.run_attempt }}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AUTOSAMPLER_${{ github.run_number }}_${{ github.run_attempt }}
+          path: dist/*.exe
+          if-no-files-found: error
