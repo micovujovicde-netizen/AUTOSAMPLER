@@ -46,9 +46,9 @@ jobs:
           $exe = Get-ChildItem build/TeraSampler_artefacts/Release -Filter *.exe -Recurse | Select-Object -First 1
           if (-not $exe) { throw 'EXE not found' }
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item $exe.FullName "dist/AUTOSAMPLER_${{ github.run_number }}_${{ github.run_attempt }}.exe"
+          Copy-Item $exe.FullName "dist/PaVST_${{ github.run_number }}_${{ github.run_attempt }}.exe"
       - uses: actions/upload-artifact@v4
         with:
-          name: AUTOSAMPLER_${{ github.run_number }}_${{ github.run_attempt }}
+          name: PaVST_${{ github.run_number }}_${{ github.run_attempt }}
           path: dist/*.exe
           if-no-files-found: error
